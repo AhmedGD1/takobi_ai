@@ -2,26 +2,27 @@ using System;
 using System.Collections.Generic;
 using Godot;
 
-namespace TakobiAI.HSM;
+namespace TakobiAI.FSM;
 
 /// <summary>
-/// A hierarchical state machine driven by an enum. States have enter, update and exit callbacks,
-/// a minimum duration and a cooldown. Transitions between them are polled or event-driven,
-/// evaluated by priority, and can be global. Any state can host a sub-machine
-/// (see <see cref="TakobiState{T}.WithSubMachine"/>).
+/// An enum-driven finite state machine. Each state has enter, update and exit callbacks,
+/// a minimum duration and a cooldown. States are connected by transitions that are polled
+/// every update or triggered by events.
 /// </summary>
 /// <remarks>
-/// <para><b>Update order.</b> Each <see cref="Update"/> call advances the timers, runs the current state's
-/// update callback, updates the state's sub-machines, then processes pending events (offered to sub-machines
-/// first), then evaluates polled transitions. At most one transition fires per update on this machine.</para>
-/// <para><b>Transition rules.</b> A transition fires only if the machine is not <see cref="Locked"/>, the current
-/// state's minimum duration (or the transition's override) has passed, and the target state is off cooldown.</para>
-/// <para><b>Self-transitions.</b> Transitions never fire into the current state. Use
-/// <see cref="ChangeState"/> or <see cref="Restart"/> to deliberately restart a state.</para>
+/// <para>
+/// <b>Update order:</b> advance timers, run the current state's update callback, process queued events,
+/// then evaluate polled transitions. At most one transition fires per update.
+/// </para>
+/// <para>
+/// <b>When a transition can fire:</b> the machine is not <see cref="Locked"/>, the current state's minimum
+/// duration (or the transition's override) has passed, and the target state is off cooldown.
+/// Transitions never fire into the current state; use <see cref="ChangeState"/> or <see cref="Restart"/> for that.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// var sm = new TakobiHSM&lt;PlayerState&gt;();
+/// var sm = new TakobiFSM&lt;PlayerState&gt;();
 ///
 /// sm.AddState(PlayerState.Idle).OnEnter(PlayIdle);
 /// sm.AddState(PlayerState.Run).OnUpdate(dt => Move(dt));
@@ -38,44 +39,40 @@ namespace TakobiAI.HSM;
 /// </code>
 /// </example>
 /// <typeparam name="T">The enum type that identifies states.</typeparam>
-public partial class TakobiHSM<T> where T : Enum
+public partial class TakobiFSM<T> where T : Enum
 {
-    /// <summary>
-    /// Represents the method that handles <see cref="StateChanged"/>.
-    /// </summary>
+    /// <summary>Handler for <see cref="StateChanged"/>.</summary>
     /// <param name="previous">The state that was exited.</param>
     /// <param name="current">The state that was entered.</param>
     public delegate void StateChangedEventHandler(T previous, T current);
 
     /// <summary>
-    /// Raised after every state change, once the new state's Enter callback has run.
-    /// It is not raised for the initial state, but it is raised when a state restarts into itself
-    /// (for example <see cref="Restart"/> while already in the initial state).
+    /// Raised after every state change, once the new state's Enter has run.
+    /// Not raised for the initial state, but raised when a state restarts into itself.
     /// </summary>
     public event StateChangedEventHandler StateChanged;
 
     /// <summary>The active state, or <see langword="null"/> before <see cref="SetInitialState"/> or after <see cref="Disable"/>.</summary>
     public TakobiState<T> CurrentState { get; private set; }
 
-    /// <summary>The state that was active before the current one, or <see langword="null"/> if there has been no change yet.</summary>
+    /// <summary>The state before the current one, or <see langword="null"/> if nothing has changed yet.</summary>
     public TakobiState<T> PreviousState { get; private set; }
 
-    /// <summary>Time in seconds spent in the current state. Reset on every state change.</summary>
-    public double StateElapsed { get; private set; }
+    /// <summary>Seconds spent in the current state. Reset on every state change.</summary>
+    public double StateElapsed { get; set; }
 
-    /// <summary>Time in seconds this machine has been updated. Reset by <see cref="Disable"/>. Used for cooldowns.</summary>
+    /// <summary>Seconds this machine has been updated. Reset by <see cref="Disable"/>. Used for cooldowns.</summary>
     public double TotalElapsed { get; private set; }
 
     private readonly Dictionary<T, TakobiState<T>> states = new(EqualityComparer<T>.Default);
-    
+
     private readonly Queue<StringName> pendingEvents = new();
     private readonly List<TakobiTransition<T>> transitions = [];
 
     /// <summary>
-    /// If <see langword="true"/>, transitions cannot fire, <see cref="TryChangeState"/> returns <see langword="false"/>,
-    /// and <see cref="TriggerEvent"/> ignores events. The current state keeps updating.
-    /// <see cref="ChangeState"/> and <see cref="Restart"/> still work while locked.
-    /// Locking discards any events that are already queued.
+    /// When <see langword="true"/>, transitions and <see cref="TryChangeState"/> are refused and
+    /// <see cref="TriggerEvent"/> ignores events. The current state keeps updating, and
+    /// <see cref="ChangeState"/> and <see cref="Restart"/> still work. Locking discards queued events.
     /// </summary>
     public bool Locked
     {
@@ -90,8 +87,8 @@ public partial class TakobiHSM<T> where T : Enum
     }
 
     /// <summary>
-    /// If <see langword="true"/>, <see cref="Update"/> does nothing: no timers advance and no callbacks run,
-    /// and <see cref="TriggerEvent"/> ignores events. Events queued before the pause are kept.
+    /// When <see langword="true"/>, <see cref="Update"/> does nothing and <see cref="TriggerEvent"/> ignores events.
+    /// Events queued before the pause are kept.
     /// </summary>
     public bool Paused { get; set; }
 
@@ -106,12 +103,11 @@ public partial class TakobiHSM<T> where T : Enum
     #region States
 
     /// <summary>
-    /// Sets the initial state and enters it immediately, which starts the machine.
-    /// Can only be called once; later calls are ignored with a warning.
+    /// Sets the initial state and enters it, which starts the machine. Can only be called once.
     /// </summary>
     /// <remarks>
     /// Call this after adding states and transitions. <see cref="StateChanged"/> is not raised.
-    /// The state is also the target of <see cref="Restart"/>.
+    /// This state is also where <see cref="Restart"/> returns to.
     /// </remarks>
     /// <param name="id">The id of a registered state.</param>
     public void SetInitialState(T id)
@@ -132,11 +128,11 @@ public partial class TakobiHSM<T> where T : Enum
 
         transitions.Sort(TakobiTransition<T>.Compare);
         SetState(id);
-    }   
+    }
 
     /// <summary>
-    /// Registers a state and returns it for configuration. If the id is already registered,
-    /// a warning is pushed and the existing state is returned.
+    /// Registers a state and returns it for configuration.
+    /// If the id is already registered, a warning is pushed and the existing state is returned.
     /// </summary>
     /// <param name="id">The id of the new state.</param>
     /// <returns>The new or existing state.</returns>
@@ -156,13 +152,12 @@ public partial class TakobiHSM<T> where T : Enum
 
     /// <summary>
     /// Switches to <paramref name="target"/>, running the old state's Exit and the new state's Enter.
-    /// Changing to the current state restarts it.
+    /// Passing the current state restarts it.
     /// </summary>
     /// <remarks>
-    /// This ignores <see cref="Locked"/>, cooldowns and minimum durations. Use <see cref="TryChangeState"/>
-    /// to respect them. Calling this from one of this machine's Enter or Exit callbacks is rejected with an error;
-    /// trigger an event or set a flag there and let a transition handle it instead.
-    /// An unknown id is reported with an error and nothing changes.
+    /// Ignores <see cref="Locked"/>, cooldowns and minimum durations; use <see cref="TryChangeState"/> to respect them.
+    /// Calling this from an Enter or Exit callback is rejected with an error. Trigger an event or set a flag
+    /// there and let a transition handle it instead.
     /// </remarks>
     /// <param name="target">The id of the state to switch to.</param>
     public void ChangeState(T target)
@@ -171,15 +166,15 @@ public partial class TakobiHSM<T> where T : Enum
     }
 
     /// <summary>
-    /// Switches to <paramref name="target"/> if <see cref="CanChangeState"/> allows it.
+    /// Switches to <paramref name="target"/> only if <see cref="CanChangeState"/> allows it.
     /// </summary>
     /// <param name="target">The id of the state to switch to.</param>
-    /// <returns><see langword="true"/> if the state changed; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if the state changed.</returns>
     public bool TryChangeState(T target)
     {
         if (!CanChangeState(target))
             return false;
-        
+
         SetState(target);
         return true;
     }
@@ -244,19 +239,18 @@ public partial class TakobiHSM<T> where T : Enum
     /// Adds a transition from <paramref name="from"/> to <paramref name="to"/> and returns it for configuration.
     /// </summary>
     /// <remarks>
-    /// Configure it with <see cref="TakobiTransition{T}.When"/>, <see cref="TakobiTransition{T}.OnEvent"/> and the
-    /// other fluent methods. A transition where <paramref name="from"/> equals <paramref name="to"/> never fires,
-    /// so a warning is pushed.
+    /// Set its condition with <see cref="TakobiTransition{T}.When"/> or <see cref="TakobiTransition{T}.OnEvent"/>.
+    /// A transition from a state to itself never fires, so a warning is pushed.
     /// </remarks>
     /// <param name="from">The state the transition leaves.</param>
     /// <param name="to">The state the transition enters.</param>
     /// <returns>The new transition.</returns>
-    /// <exception cref="ArgumentException">Either id is not a registered state. Add states before transitions.</exception>
+    /// <exception cref="ArgumentException">Either id is not a registered state. Add states first.</exception>
     public TakobiTransition<T> AddTransition(T from, T to)
     {
         if (!states.ContainsKey(from) || !states.ContainsKey(to))
             throw new ArgumentException($"Invalid state id in AddTransition({from}, {to})");
-        
+
         if (EqualityComparer<T>.Default.Equals(from, to))
             GD.PushWarning($"AddTransition({from}, {to}): self-transitions never fire.");
 
@@ -267,12 +261,12 @@ public partial class TakobiHSM<T> where T : Enum
     }
 
     /// <summary>
-    /// Adds a transition into <paramref name="to"/> that can fire from any state except <paramref name="to"/> itself.
+    /// Adds a transition into <paramref name="to"/> that can fire from any other state.
     /// </summary>
     /// <remarks>
-    /// Useful for universal rules such as dying or being stunned. Narrow it with
-    /// <see cref="TakobiTransition{T}.Exclude"/> or <see cref="TakobiTransition{T}.OnlyFrom"/>, and give it a
-    /// <see cref="TakobiTransition{T}.SetPriority"/> if it should win over local transitions.
+    /// Good for rules like dying or being stunned. Narrow it with <see cref="TakobiTransition{T}.Exclude"/>
+    /// or <see cref="TakobiTransition{T}.OnlyFrom"/>, and raise its <see cref="TakobiTransition{T}.SetPriority"/>
+    /// if it should beat local transitions.
     /// </remarks>
     /// <param name="to">The state the transition enters.</param>
     /// <returns>The new transition.</returns>
@@ -289,16 +283,27 @@ public partial class TakobiHSM<T> where T : Enum
     }
 
     /// <summary>
-    /// Adds a transition that fires once <paramref name="from"/> has been active for <paramref name="duration"/> seconds.
+    /// Adds a transition that fires after <paramref name="from"/> has been active for
+    /// <paramref name="duration"/> seconds.
     /// </summary>
     /// <remarks>
-    /// This is an ordinary polled transition, so it respects the lock, minimum duration, cooldown and priority.
-    /// Do not call <see cref="TakobiTransition{T}.When"/> on the result, because that replaces the timeout condition.
-    /// Use <see cref="TakobiTransition{T}.IfOnly"/> for extra requirements.
+    /// The duration is fixed when the transition is added. For a timeout that changes at runtime, use
+    /// <see cref="AddTransition"/> with <see cref="TakobiTransition{T}.When"/> instead:
+    /// <c>AddTransition(from, to).When(() =&gt; StateElapsed &gt;= attackTime)</c>.
+    /// <para>
+    /// Like any polled transition, it respects the lock, the state's minimum duration, cooldown and priority.
+    /// Don't call <see cref="TakobiTransition{T}.When"/> on the result, because that replaces the timeout.
+    /// Use <see cref="TakobiTransition{T}.IfOnly"/> for extra conditions.
+    /// </para>
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// sm.AddTimeoutTransition(State.Stagger, State.Idle, 0.4);
+    /// </code>
+    /// </example>
     /// <param name="from">The state the transition leaves.</param>
     /// <param name="to">The state the transition enters.</param>
-    /// <param name="duration">Time in seconds to spend in <paramref name="from"/> first.</param>
+    /// <param name="duration">Seconds to spend in <paramref name="from"/> before the transition fires.</param>
     /// <returns>The new transition.</returns>
     /// <exception cref="ArgumentException">Either id is not a registered state.</exception>
     public TakobiTransition<T> AddTimeoutTransition(T from, T to, double duration)
@@ -312,10 +317,10 @@ public partial class TakobiHSM<T> where T : Enum
 
         foreach (var transition in transitions)
         {
-            if (transition.EventName != eventName) 
+            if (transition.EventName != eventName)
                 continue;
 
-            if (transition.IsBlockedFor(current.Id)) 
+            if (transition.IsBlockedFor(current.Id))
                 continue;
 
             double minTime = transition.MinDurationOverride < 0 ? current.MinDuration : transition.MinDurationOverride;
@@ -343,15 +348,12 @@ public partial class TakobiHSM<T> where T : Enum
     #region Events
 
     /// <summary>
-    /// Queues an event to be processed on the next <see cref="Update"/>.
+    /// Queues an event to be handled on the next <see cref="Update"/>.
     /// </summary>
     /// <remarks>
-    /// If the current state hosts sub-machines, the event is offered to them first and consumed if one of them
-    /// fires a transition for it; otherwise this machine handles it.
-    /// Each event fires at most one transition: the first applicable one listening for it.
-    /// An event nobody can act on is discarded. The queue is cleared on every state change, and events
-    /// triggered while <see cref="Locked"/> or <see cref="Paused"/>, or before the machine has started, are
-    /// ignored, and locking discards queued events, so events never leak into a later state or lock period.
+    /// An event fires at most one transition (the first applicable one) and is discarded if none applies.
+    /// The queue is cleared on every state change. Events are ignored while <see cref="Locked"/> or
+    /// <see cref="Paused"/>, or before the machine has started.
     /// </remarks>
     /// <param name="eventName">The name of the event.</param>
     public void TriggerEvent(StringName eventName)
@@ -367,16 +369,13 @@ public partial class TakobiHSM<T> where T : Enum
     #region Life Cycle
 
     /// <summary>
-    /// Advances the machine. Call this every frame from <c>_Process</c> or <c>_PhysicsProcess</c>.
-    /// Does nothing if the machine is paused or has no initial state.
+    /// Advances the machine. Call it every frame from <c>_Process</c> or <c>_PhysicsProcess</c>.
+    /// Does nothing while paused or before the initial state is set.
     /// </summary>
     /// <remarks>
-    /// Order: advance timers, run the current state's update callback, update its sub-machines, process pending
-    /// events (offered to sub-machines first), evaluate polled transitions. If a callback changes the state,
-    /// disables the machine, or locks it, the rest of the update is skipped.
-    /// At most one transition fires per update on this machine.
+    /// If a callback changes the state, disables the machine or locks it, the rest of that update is skipped.
     /// </remarks>
-    /// <param name="delta">Time in seconds since the last update.</param>
+    /// <param name="delta">Seconds since the last update.</param>
     public void Update(double delta)
     {
         if (CurrentState is null || Paused)
@@ -386,7 +385,7 @@ public partial class TakobiHSM<T> where T : Enum
             transitions.Sort(TakobiTransition<T>.Compare);
 
         lastTransitionCount = transitions.Count;
-        
+
         TotalElapsed += delta;
         StateElapsed += delta;
 
@@ -394,28 +393,12 @@ public partial class TakobiHSM<T> where T : Enum
 
         CurrentState.UpdateCallback?.Invoke(delta);
 
-        if (CurrentState is null || stateChangeCount != startCount)
-            return;
-
-        CurrentState.InvokeSubMachineUpdate(delta);
-
         if (CurrentState is null || stateChangeCount != startCount || Locked)
             return;
 
         while (pendingEvents.Count > 0)
         {
-            var eventName = pendingEvents.Dequeue();
-
-            // Innermost first: a sub-machine that fires a transition for the event consumes it.
-            if (CurrentState.OfferEventToSubMachines(eventName))
-            {
-                if (CurrentState is null || stateChangeCount != startCount)
-                    return;
-
-                continue;
-            }
-
-            if (EvaluateTransitions(eventName))
+            if (EvaluateTransitions(pendingEvents.Dequeue()))
                 return;
         }
 
@@ -423,27 +406,11 @@ public partial class TakobiHSM<T> where T : Enum
     }
 
     /// <summary>
-    /// Lets a parent machine offer an event to this one. Handles it in the innermost active sub-machine first,
-    /// then in this machine. Returns <see langword="true"/> if a transition fired.
-    /// </summary>
-    internal bool HandleEventFromParent(StringName eventName)
-    {
-        if (CurrentState is null || Paused || Locked)
-            return false;
-
-        if (CurrentState.OfferEventToSubMachines(eventName))
-            return true;
-
-        return EvaluateTransitions(eventName);
-    }
-
-    /// <summary>
-    /// Shuts the machine down: exits the current state, clears timers, cooldowns, pending events,
+    /// Shuts the machine down: exits the current state and resets timers, cooldowns, queued events
     /// and the <see cref="Locked"/> and <see cref="Paused"/> flags.
     /// </summary>
     /// <remarks>
-    /// States and transitions are kept, and so is the initial state, so <see cref="Restart"/> starts the machine again.
-    /// Use <see cref="Restart"/> alone to return to the initial state while keeping cooldowns and timers.
+    /// States, transitions and the initial state are kept, so <see cref="Restart"/> starts the machine again.
     /// </remarks>
     public void Disable()
     {
@@ -465,9 +432,9 @@ public partial class TakobiHSM<T> where T : Enum
     /// Returns to the initial state, running Exit and Enter. Ignores <see cref="Locked"/>.
     /// </summary>
     /// <remarks>
-    /// Cooldowns, <see cref="TotalElapsed"/> and the lock and pause flags are kept.
-    /// On a disabled machine this starts it again without raising <see cref="StateChanged"/>.
-    /// Does nothing but push an error if <see cref="SetInitialState"/> was never called.
+    /// Keeps cooldowns, <see cref="TotalElapsed"/> and the lock and pause flags.
+    /// On a disabled machine it starts it again without raising <see cref="StateChanged"/>.
+    /// Pushes an error if <see cref="SetInitialState"/> was never called.
     /// </remarks>
     public void Restart()
     {
@@ -482,40 +449,40 @@ public partial class TakobiHSM<T> where T : Enum
     #endregion
 
     #region Queries
-    
+
     /// <summary>
     /// Returns <see langword="true"/> if <see cref="TryChangeState"/> would succeed right now.
     /// </summary>
     /// <remarks>
-    /// Requires a started machine, <see cref="Locked"/> to be off, the current state's minimum duration to have passed,
-    /// the target to be registered and off cooldown, and the target to differ from the current state.
+    /// Needs a started machine that is not <see cref="Locked"/>, the current state's minimum duration passed,
+    /// and a registered target that is off cooldown and different from the current state.
     /// </remarks>
     /// <param name="target">The id of the target state.</param>
     public bool CanChangeState(T target)
     {
-        return        
+        return
             CurrentState is not null &&
             states.TryGetValue(target, out var next) &&
             CanEnter(next, CurrentState.MinDuration) &&
             !IsInState(target);
     }
 
-    /// <summary>Gets the id of the current state, or <c>default</c> if the machine has not started.</summary>
+    /// <summary>Gets the current state's id, or <c>default</c> if the machine has not started.</summary>
     public T GetCurrentId() => CurrentState is not null ? CurrentState.Id : default;
 
-    /// <summary>Gets the id of the previous state, or <c>default</c> if there has been no change yet.</summary>
+    /// <summary>Gets the previous state's id, or <c>default</c> if nothing has changed yet.</summary>
     public T GetPreviousId() => PreviousState is not null ? PreviousState.Id : default;
 
     /// <summary>Tries to get a registered state by id.</summary>
     /// <returns><see langword="true"/> if the state exists.</returns>
     public bool TryGetState(T id, out TakobiState<T> state) => states.TryGetValue(id, out state);
 
-    /// <summary>Gets a registered state by id, or <see langword="null"/> if none is registered.</summary>
+    /// <summary>Gets a registered state by id, or <see langword="null"/> if there is none.</summary>
     public TakobiState<T> GetStateOrNull(T id) => states.TryGetValue(id, out var state) ? state : null;
 
     /// <summary>Returns <see langword="true"/> if <paramref name="id"/> is the current state.</summary>
     public bool IsInState(T id) => CurrentState is not null && EqualityComparer<T>.Default.Equals(CurrentState.Id, id);
-   
+
     /// <summary>Returns <see langword="true"/> if a state with <paramref name="id"/> is registered.</summary>
     public bool HasState(T id) => states.ContainsKey(id);
 

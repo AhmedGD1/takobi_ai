@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using Godot;
 
-namespace TakobiAI.HSM;
+namespace TakobiAI.FSM;
 
 /// <summary>
-/// A rule for moving a <see cref="TakobiHSM{T}"/> from one state to another.
-/// Created through <see cref="TakobiHSM{T}.AddTransition"/>, <see cref="TakobiHSM{T}.AddGlobalTransition"/>
-/// or <see cref="TakobiHSM{T}.AddTimeoutTransition"/> and configured with the fluent methods below.
+/// A rule for moving a <see cref="TakobiFSM{T}"/> from one state to another.
+/// Created through <see cref="TakobiFSM{T}.AddTransition"/>, <see cref="TakobiFSM{T}.AddGlobalTransition"/>
+/// or <see cref="TakobiFSM{T}.AddTimeoutTransition"/> and configured with the fluent methods below.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -118,7 +118,7 @@ public sealed class TakobiTransition<T> where T : Enum
     /// Polled transitions fire on the first update where the condition returns <see langword="true"/>.
     /// On an event-driven transition the condition is an extra requirement on top of the event.
     /// Calling this again replaces the previous condition. On a transition created by
-    /// <see cref="TakobiHSM{T}.AddTimeoutTransition"/> it replaces the timeout, so use <see cref="IfOnly"/> there instead.
+    /// <see cref="TakobiFSM{T}.AddTimeoutTransition"/> it replaces the timeout, so use <see cref="IfOnly"/> there instead.
     /// </remarks>
     /// <param name="condition">Returns <see langword="true"/> when the transition should fire.</param>
     /// <returns>This transition, for chaining.</returns>
@@ -147,7 +147,7 @@ public sealed class TakobiTransition<T> where T : Enum
 
     /// <summary>
     /// Makes this transition event-driven. It is only considered when <paramref name="eventName"/> is triggered
-    /// via <see cref="TakobiHSM{T}.TriggerEvent"/>, and is never polled.
+    /// via <see cref="TakobiFSM{T}.TriggerEvent"/>, and is never polled.
     /// </summary>
     /// <remarks>
     /// Use <see cref="When"/> or <see cref="IfOnly"/> to add extra requirements. To react to the same
