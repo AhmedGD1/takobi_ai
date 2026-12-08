@@ -21,30 +21,30 @@ A behavior tree library for **Godot 4 / C#**, built on native Godot editor APIs
 - **SubTree composition** — nest and reuse whole trees as a single leaf, with optional Blackboard sharing and circular-reference protection.
 - **Hierarchical State Machine (`TakobiHSM`)** — a lightweight, code-first, generic HSM with a fluent state/transition API and support for nested sub-machines, usable standalone or alongside your behavior trees.
 
-```csharp
-private enum State { Idle, Run, Combat }
-private enum CombatState { Attack, Dodge }
+- **Finite State Machine (`TakobiFSM`)** — a lightweight, code-first, generic FSM with a fluent state/transition API, usable standalone or alongside your behavior trees.
 
-private readonly TakobiHSM<State> hsm = new();
-private readonly TakobiHSM<CombatState> combatHsm = new();
+```csharp
+private enum State { Idle, Run, Attack }
+
+private readonly TakobiFSM<State> fsm = new();
 
 public override void _Ready()
 {
-	hsm.AddState(State.Idle).OnEnter(() => GD.Print("Idle"));
-	hsm.AddState(State.Run).OnEnter(() => GD.Print("Run"));
+	fsm.AddState(State.Idle).OnEnter(() => GD.Print("Idle"));
+	fsm.AddState(State.Run).OnEnter(() => GD.Print("Run"));
+	fsm.AddState(State.Attack).OnEnter(() => GD.Print("Attack"));
 
-	// nests combatHsm as a sub-machine — it's entered, ticked, and paused
-	// automatically alongside the Combat state's own lifecycle
-	hsm.AddState(State.Combat).WithSubMachine(combatHsm);
+	fsm.AddTransition(State.Idle, State.Run).When(() => Velocity.Length() > 0);
+	fsm.AddTransition(State.Run, State.Idle).When(() => Velocity.Length() == 0);
 
-	hsm.AddTransition(State.Idle, State.Run).When(() => Velocity.Length() > 0);
-	hsm.AddTransition(State.Run, State.Idle).When(() => Velocity.Length() == 0);
+	// fired by fsm.TriggerEvent("attack"), returns to Idle after 0.4 seconds
+	fsm.AddGlobalTransition(State.Attack).OnEvent("attack");
+	fsm.AddTimeoutTransition(State.Attack, State.Idle, 0.4);
 
-	hsm.SetInitialState(State.Idle);
-	hsm.Start();
+	fsm.SetInitialState(State.Idle); // enters Idle and starts the machine
 }
 
-public override void _PhysicsProcess(double delta) => hsm.Tick(delta);
+public override void _PhysicsProcess(double delta) => fsm.Update(delta);
 ```
 
 - **Zero-allocation tick path** — argument resolution is cached ahead of time, so ticking a tree doesn't generate garbage every frame.

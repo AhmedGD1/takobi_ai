@@ -108,7 +108,7 @@ public partial class SignalSelectorEditorProperty : EditorProperty
 
         if (index >= 0)
         {
-            optionButton.Selected = index + 1; // +1 for [None]
+            optionButton.Selected = index + 1;
             return;
         }
 
@@ -122,7 +122,6 @@ public partial class SignalSelectorEditorProperty : EditorProperty
 
     private void OnSignalSelected(long index)
     {
-        // index 0 is [None]
         string value = index == 0 ? string.Empty : allSignals[(int)index - 1].Name;
         EmitChanged(GetEditedProperty(), value);
     }

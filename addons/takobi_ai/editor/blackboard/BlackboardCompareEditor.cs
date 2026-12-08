@@ -164,7 +164,7 @@ public partial class BlackboardCompareEditor : EditorProperty
             "Int"        => MakeInt(),
             "Float"      => MakeFloat(),
             "String"     => MakeString(),
-            "Blackboard" => MakeBlackboardKey(),
+            "Blackboard" => MakeBlackboardKey,
             _            => new Label { Text = "—" }
         };
         _valueControl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -209,24 +209,27 @@ public partial class BlackboardCompareEditor : EditorProperty
         return le;
     }
 
-    private Control MakeBlackboardKey()
+    private Control MakeBlackboardKey
     {
-        string cur = _node.Value.VariantType == Variant.Type.String
-            ? _node.Value.AsString().TrimPrefix("$")
-            : "";
+        get
+        {
+            string cur = _node.Value.VariantType == Variant.Type.String
+                ? _node.Value.AsString().TrimPrefix("$")
+                : "";
 
-        var container = new HBoxContainer();
+            var container = new HBoxContainer();
 
-        var prefix = new Label { Text = "$" };
-        container.AddChild(prefix);
+            var prefix = new Label { Text = "$" };
+            container.AddChild(prefix);
 
-        var le = new LineEdit { Text = cur, PlaceholderText = "key name…" };
-        le.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        le.FocusExited   += () => { if (!_updating) EmitChanged("Value", Variant.From("$" + le.Text)); };
-        le.TextSubmitted += t  => { if (!_updating) EmitChanged("Value", Variant.From("$" + t)); };
-        container.AddChild(le);
+            var le = new LineEdit { Text = cur, PlaceholderText = "key name…" };
+            le.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            le.FocusExited += () => { if (!_updating) EmitChanged("Value", Variant.From("$" + le.Text)); };
+            le.TextSubmitted += t => { if (!_updating) EmitChanged("Value", Variant.From("$" + t)); };
+            container.AddChild(le);
 
-        return container;
+            return container;
+        }
     }
 }
 #endif
