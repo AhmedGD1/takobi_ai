@@ -121,9 +121,9 @@ public sealed class TakobiState<T>(T id) where T : Enum
         return this;
     }
 
-    internal void InvokeEnter() => EnterCallback?.Invoke();
+    public void InvokeEnter() => EnterCallback?.Invoke();
 
-    internal void InvokeExit() => ExitCallback?.Invoke();
+    public void InvokeExit() => ExitCallback?.Invoke();
 
     /// <summary>Returns <see langword="true"/> if this state's cooldown has not elapsed and it can't be entered.</summary>
     /// <param name="totalElapsed">The machine's current <see cref="TakobiFSM{T}.TotalElapsed"/>.</param>

@@ -18,6 +18,23 @@ public abstract partial class BTNode : Node
     public Status LastStatus { get; private set; } = Status.Failure;
     public int TickCount { get; private set; }
 
+#if DEBUG
+    internal static int CurrentTickStamp { get; private set; }
+    private static bool inDebugTick;
+
+    internal int LastTickStamp { get; private set; } = -1;
+
+    internal int LastAbortStamp { get; private set; } = -1;
+
+    internal static void BeginDebugTick()
+    {
+        CurrentTickStamp++;
+        inDebugTick = true;
+    }
+
+    internal static void EndDebugTick() => inDebugTick = false;
+#endif
+
     public Status Tick(BTContext ctx)
     {
         if (!IsRunning)
@@ -30,6 +47,9 @@ public abstract partial class BTNode : Node
 
         LastStatus = status;
         TickCount++;
+#if DEBUG
+        LastTickStamp = CurrentTickStamp;
+#endif
 
         if (status != Status.Running)
         {
@@ -46,6 +66,9 @@ public abstract partial class BTNode : Node
             return;
 
         IsRunning = false;
+#if DEBUG
+        LastAbortStamp = inDebugTick ? CurrentTickStamp : CurrentTickStamp + 1;
+#endif
         
         OnAbort(ctx);
         OnExit(ctx, Status.Failure);

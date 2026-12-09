@@ -1,499 +1,605 @@
 #if TOOLS
-using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using GodotArray = Godot.Collections.Array;
 
 namespace TakobiAI.Editor;
 
-public partial class BTDebuggerPanel : VBoxContainer
+/// <summary>
+/// The "Behavior Trees" tab of the debugger: a list of running trees, the selected tree as a live graph,
+/// and an inspector for the selected node and the tree's blackboard.
+/// </summary>
+[Tool]
+public partial class BTDebuggerPanel : PanelContainer
 {
-    private readonly Dictionary<long, BTTreeSnapshot> latestTreeSnapshots = [];
-    private readonly Dictionary<long, BTBlackboardSnapshot> latestBlackboardSnapshots = [];
+    private const double ChangeFlashSeconds = 1.2;
 
-    private OptionButton treeSelector;
-    private LineEdit nodeFilter;
+    private static readonly Color ValueColor = new("79c0ff");
+    private static readonly Color ChangedColor = new("ffd166");
+    private static readonly Color MutedColor = new("8b949e");
+    private static readonly Color WarningColor = new("e3b341");
+
+    /// <summary>Raised when the user asks to move the panel into its own window (or back).</summary>
+    public event Action MakeFloatingRequested;
+
+    public EditorDebuggerSession Session { get; set; }
+
+    private readonly Dictionary<long, BTTreeInfo> trees = [];
+    private readonly List<(TreeItem Item, double Since)> flashing = [];
+
+    private long activeTreeId;
+    private long selectedNodeId;
+    private bool paused;
+    private bool sessionRunning;
+
+    private Label message;
+    private HSplitContainer mainSplit;
+    private VBoxContainer treesBox;
+    private LineEdit treeFilter;
+    private ItemList treeList;
+    private BTGraphEdit graph;
+    private Label stateLabel;
+    private Button layoutButton;
+    private Button pauseButton;
+    private Label nodeTitle;
     private Tree nodeTree;
-    private VBoxContainer blackboardContainer;
     private LineEdit blackboardFilter;
-    private Label blackboardEmptyLabel;
+    private Label blackboardEmpty;
     private Tree blackboardTree;
 
-    private Label statusBar;
-    private HBoxContainer statusBadgesRow;
-    private Label runningBadge;
-    private Label successBadge;
-    private Label failureBadge;
-
-    private long selectedTreeId = -1;
-
-    private static readonly Color SuccessColor = new("4cae7d");
-    private static readonly Color FailureColor = new("e5534b");
-    private static readonly Color RunningColor = new("e3b341");
-    private static readonly Color IdleColor = new("8b949e");
-    private static readonly Color ValueAccentColor = new("79c0ff");
+    #region UI
 
     public override void _Ready()
     {
-        var marginRoot = new MarginContainer
+        BuildUi();
+        UpdateVisibleContent();
+
+        VisibilityChanged += SendState;
+        SetProcess(false);
+    }
+
+    private void BuildUi()
+    {
+        float scale = EditorInterface.Singleton.GetEditorScale();
+
+        message = new Label
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        marginRoot.AddThemeConstantOverride("margin_top", 4);
-        marginRoot.AddThemeConstantOverride("margin_bottom", 4);
-        marginRoot.AddThemeConstantOverride("margin_left", 8);
-        marginRoot.AddThemeConstantOverride("margin_right", 8);
-        AddChild(marginRoot);
+        message.AddThemeColorOverride("font_color", MutedColor);
+        AddChild(message);
 
-        var mainLayout = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        mainLayout.AddThemeConstantOverride("separation", 8);
-        marginRoot.AddChild(mainLayout);
+        mainSplit = new HSplitContainer();
+        AddChild(mainSplit);
 
-        var headerPanel = new PanelContainer();
-        headerPanel.AddThemeStyleboxOverride("panel", GetThemeStylebox("panel", "TabContainer"));
-        mainLayout.AddChild(headerPanel);
+        // Left: running trees
+        treesBox = new VBoxContainer { CustomMinimumSize = new Vector2(220 * scale, 0) };
+        mainSplit.AddChild(treesBox);
 
-        var headerMargin = new MarginContainer();
-        headerMargin.AddThemeConstantOverride("margin_top", 4);
-        headerMargin.AddThemeConstantOverride("margin_bottom", 4);
-        headerMargin.AddThemeConstantOverride("margin_left", 6);
-        headerMargin.AddThemeConstantOverride("margin_right", 6);
-        headerPanel.AddChild(headerMargin);
+        treeFilter = new LineEdit { PlaceholderText = "Filter trees…", ClearButtonEnabled = true };
+        treeFilter.TextChanged += _ => RefreshTreeList();
+        treesBox.AddChild(treeFilter);
 
-        var header = new HBoxContainer();
-        header.AddThemeConstantOverride("separation", 10);
-        headerMargin.AddChild(header);
+        treeList = new ItemList { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        treeList.ItemSelected += OnTreeItemSelected;
+        treesBox.AddChild(treeList);
 
-        treeSelector = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        treeSelector.ItemSelected += OnTreeSelected;
-        header.AddChild(treeSelector);
+        // Middle and right: graph and inspector
+        var graphSplit = new HSplitContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        mainSplit.AddChild(graphSplit);
 
-        statusBar = new Label
+        graph = new BTGraphEdit { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        graph.NodeSelectedByIndex += OnGraphSelection;
+        graphSplit.AddChild(graph);
+        BuildGraphMenu();
+
+        var inspector = new VSplitContainer { CustomMinimumSize = new Vector2(320 * scale, 0) };
+        graphSplit.AddChild(inspector);
+
+        BuildNodeInspector(inspector);
+        BuildBlackboardInspector(inspector);
+    }
+
+    private void BuildGraphMenu()
+    {
+        var menu = graph.GetMenuHBox();
+
+        var listButton = MenuButton("Back", "Show or hide the tree list");
+        listButton.Pressed += () =>
         {
-            Text = "Waiting for a tree to start ticking…",
-            HorizontalAlignment = HorizontalAlignment.Right,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            treesBox.Visible = !treesBox.Visible;
+            listButton.Icon = EditorIcon(treesBox.Visible ? "Back" : "Forward");
         };
-        statusBar.AddThemeColorOverride("font_color", IdleColor);
-        header.AddChild(statusBar);
 
-        statusBadgesRow = new HBoxContainer { Visible = false };
-        statusBadgesRow.AddThemeConstantOverride("separation", 8);
-        header.AddChild(statusBadgesRow);
-
-        runningBadge = CreateStatusBadge("Play", RunningColor, out var runningWrapper);
-        successBadge = CreateStatusBadge("StatusSuccess", SuccessColor, out var successWrapper);
-        failureBadge = CreateStatusBadge("StatusError", FailureColor, out var failureWrapper);
-        statusBadgesRow.AddChild(runningWrapper);
-        statusBadgesRow.AddChild(successWrapper);
-        statusBadgesRow.AddChild(failureWrapper);
-
-        var split = new HSplitContainer
+        layoutButton = MenuButton("MoveDown", "Switch to horizontal layout");
+        layoutButton.Pressed += () =>
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill
+            graph.HorizontalLayout = !graph.HorizontalLayout;
+            layoutButton.Icon = EditorIcon(graph.HorizontalLayout ? "MoveRight" : "MoveDown");
+            layoutButton.TooltipText = graph.HorizontalLayout ? "Switch to vertical layout" : "Switch to horizontal layout";
         };
-        mainLayout.AddChild(split);
 
-        var nodeTreeContainer = new VBoxContainer
+        var fitButton = MenuButton("CenterView", "Fit the whole tree in view");
+        fitButton.Pressed += graph.FitToView;
+
+        var refreshButton = MenuButton("Reload", "Reload the tree structure from the running game");
+        refreshButton.Pressed += () =>
         {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 3
+            if (activeTreeId != 0)
+                SendToGame(BTDebuggerProtocol.RefreshTree, [activeTreeId]);
         };
-        nodeTreeContainer.AddThemeConstantOverride("separation", 4);
-        split.AddChild(nodeTreeContainer);
 
-        nodeFilter = new LineEdit
-        {
-            PlaceholderText = "Filter nodes…",
-            ClearButtonEnabled = true
-        };
-        nodeFilter.TextChanged += OnNodeFilterChanged;
-        nodeTreeContainer.AddChild(nodeFilter);
+        pauseButton = MenuButton("Pause", "Freeze the view (the game keeps running)");
+        pauseButton.ToggleMode = true;
+        pauseButton.Toggled += OnPauseToggled;
 
-        nodeTree = new Tree
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            Columns = 3,
-            ColumnTitlesVisible = true,
-            HideRoot = true,
-            SelectMode = Tree.SelectModeEnum.Row
-        };
-        nodeTree.AddThemeConstantOverride("draw_guides", 1);
-        nodeTree.SetColumnTitle(0, "Node");
-        nodeTree.SetColumnTitle(1, "Status");
-        nodeTree.SetColumnTitle(2, "Ticks");
-        nodeTree.SetColumnExpandRatio(0, 4);
-        nodeTree.SetColumnExpandRatio(1, 1);
-        nodeTree.SetColumnExpandRatio(2, 1);
-        nodeTreeContainer.AddChild(nodeTree);
+        var floatButton = MenuButton("ExternalLink", "Move into its own window");
+        floatButton.Pressed += () => MakeFloatingRequested?.Invoke();
 
-        blackboardContainer = new VBoxContainer
-        {
-            CustomMinimumSize = new Vector2(260, 0),
-            SizeFlagsStretchRatio = 1
-        };
-        blackboardContainer.AddThemeConstantOverride("separation", 4);
-        split.AddChild(blackboardContainer);
+        stateLabel = new Label();
+        stateLabel.AddThemeColorOverride("font_color", WarningColor);
 
-        var blackboardTitle = new Label { Text = "Blackboard View" };
-        blackboardTitle.AddThemeFontOverride("font", GetThemeFont("bold", "EditorFonts"));
-        blackboardTitle.AddThemeColorOverride("font_color", GetThemeColor("accent_color", "Editor"));
-        blackboardContainer.AddChild(blackboardTitle);
+        foreach (Control control in new Control[] { listButton, layoutButton, fitButton, refreshButton, pauseButton, floatButton, stateLabel })
+            menu.AddChild(control);
 
-        var separator = new HSeparator();
-        blackboardContainer.AddChild(separator);
+        menu.MoveChild(listButton, 0);
+    }
 
-        blackboardFilter = new LineEdit
-        {
-            PlaceholderText = "Filter keys…",
-            ClearButtonEnabled = true
-        };
-        blackboardFilter.TextChanged += OnBlackboardFilterChanged;
-        blackboardContainer.AddChild(blackboardFilter);
+    private void BuildNodeInspector(Control parent)
+    {
+        var box = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        parent.AddChild(box);
 
-        blackboardEmptyLabel = new Label
+        nodeTitle = SectionTitle("Node");
+        box.AddChild(nodeTitle);
+        box.AddChild(new HSeparator());
+
+        nodeTree = KeyValueTree();
+        box.AddChild(nodeTree);
+    }
+
+    private void BuildBlackboardInspector(Control parent)
+    {
+        var box = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        parent.AddChild(box);
+
+        box.AddChild(SectionTitle("Blackboard"));
+        box.AddChild(new HSeparator());
+
+        blackboardFilter = new LineEdit { PlaceholderText = "Filter keys…", ClearButtonEnabled = true };
+        blackboardFilter.TextChanged += _ => ApplyBlackboardFilter();
+        box.AddChild(blackboardFilter);
+
+        blackboardEmpty = new Label
         {
             Text = "No blackboard data yet.",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Visible = true,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        blackboardEmptyLabel.AddThemeColorOverride("font_color", IdleColor);
-        blackboardContainer.AddChild(blackboardEmptyLabel);
+        blackboardEmpty.AddThemeColorOverride("font_color", MutedColor);
+        box.AddChild(blackboardEmpty);
 
-        blackboardTree = new Tree
+        blackboardTree = KeyValueTree();
+        blackboardTree.Visible = false;
+        box.AddChild(blackboardTree);
+    }
+
+    private Label SectionTitle(string text)
+    {
+        var label = new Label { Text = text, ClipText = true };
+        label.AddThemeFontOverride("font", GetThemeFont("bold", "EditorFonts"));
+        label.AddThemeColorOverride("font_color", GetThemeColor("accent_color", "Editor"));
+        return label;
+    }
+
+    private static Tree KeyValueTree()
+    {
+        var tree = new Tree
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            Visible = false,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             Columns = 2,
-            ColumnTitlesVisible = true,
             HideRoot = true,
+            AllowSearch = false,
             SelectMode = Tree.SelectModeEnum.Row
         };
-        blackboardTree.AddThemeConstantOverride("draw_guides", 1);
-        blackboardTree.SetColumnTitle(0, "Key");
-        blackboardTree.SetColumnTitle(1, "Value");
-        blackboardTree.SetColumnExpandRatio(0, 1);
-        blackboardTree.SetColumnExpandRatio(1, 2);
-        blackboardContainer.AddChild(blackboardTree);
+        tree.AddThemeConstantOverride("draw_guides", 1);
+        tree.SetColumnExpandRatio(0, 1);
+        tree.SetColumnExpandRatio(1, 2);
+        return tree;
     }
 
-    public void OnTreeSnapshot(BTTreeSnapshot snapshot)
+    private Button MenuButton(string icon, string tooltip) => new()
     {
-        bool isNewTree = !latestTreeSnapshots.ContainsKey(snapshot.TreeId);
-        latestTreeSnapshots[snapshot.TreeId] = snapshot;
+        Flat = true,
+        FocusMode = Control.FocusModeEnum.None,
+        Icon = EditorIcon(icon),
+        TooltipText = tooltip
+    };
 
-        if (isNewTree)
-            RefreshTreeSelector();
+    private Texture2D EditorIcon(string name) =>
+        GetThemeIcon(HasThemeIcon(name, "EditorIcons") ? name : "Node", "EditorIcons");
 
-        if (snapshot.TreeId == selectedTreeId)
-        {
-            RenderNodeTree(snapshot);
-            UpdateStatusBar(snapshot);
-        }
+    private void UpdateVisibleContent()
+    {
+        bool show = sessionRunning && trees.Count > 0;
+
+        mainSplit.Visible = show;
+        message.Visible = !show;
+        message.Text = sessionRunning ? "Waiting for a Behavior Tree to start…" : "Run Project for debugging";
     }
 
-    public void OnBlackboardSnapshot(BTBlackboardSnapshot snapshot)
-    {
-        latestBlackboardSnapshots[snapshot.BlackboardId] = snapshot;
+    #endregion
 
-        if (latestTreeSnapshots.TryGetValue(selectedTreeId, out var tree)
-            && tree.BlackboardId == snapshot.BlackboardId)
-            RenderBlackboard(snapshot);
+    #region Session
+
+    public void OnSessionStarted()
+    {
+        ClearAll();
+        sessionRunning = true;
+        UpdateVisibleContent();
     }
 
-    private void RefreshTreeSelector()
+    public void OnSessionStopped()
     {
-        long previouslySelected = selectedTreeId;
-        treeSelector.Clear();
-
-        int i = 0;
-        int indexToSelect = -1;
-        var icon = GetIconOrFallback("Tree", "Node");
-
-        foreach (var kvp in latestTreeSnapshots)
-        {
-            long id = kvp.Key;
-            string name = kvp.Value.TreeName;
-
-            treeSelector.AddItem($"{name} (#{id})", i);
-            treeSelector.SetItemIcon(i, icon);
-            treeSelector.SetItemMetadata(i, id);
-
-            if (id == previouslySelected)
-                indexToSelect = i;
-
-            i++;
-        }
-
-        if (indexToSelect == -1 && treeSelector.ItemCount > 0)
-            indexToSelect = 0;
-
-        if (indexToSelect != -1)
-        {
-            treeSelector.Select(indexToSelect);
-            SelectTree((long)treeSelector.GetItemMetadata(indexToSelect));
-        }
+        ClearAll();
+        sessionRunning = false;
+        UpdateVisibleContent();
     }
 
-    private void OnTreeSelected(long index) => SelectTree((long)treeSelector.GetItemMetadata((int)index));
-
-    private void SelectTree(long treeId)
+    private void ClearAll()
     {
-        selectedTreeId = treeId;
+        trees.Clear();
+        flashing.Clear();
+        activeTreeId = 0;
+        selectedNodeId = 0;
 
-        if (!latestTreeSnapshots.TryGetValue(selectedTreeId, out var snapshot))
+        treeList.Clear();
+        graph.ClearTree();
+        stateLabel.Text = string.Empty;
+
+        ClearInspector();
+    }
+
+    private void SendToGame(string name, GodotArray data)
+    {
+        if (Session is { } session && session.IsActive())
+            session.SendMessage(BTDebuggerProtocol.Full(name), data);
+    }
+
+    /// <summary>Tells the game whether this tab is visible and which tree and node it wants data for.</summary>
+    private void SendState()
+    {
+        SendToGame(BTDebuggerProtocol.Visibility, [IsVisibleInTree()]);
+
+        if (activeTreeId == 0)
             return;
 
-        RenderNodeTree(snapshot);
-        UpdateStatusBar(snapshot);
-
-        if (latestBlackboardSnapshots.TryGetValue(snapshot.BlackboardId, out var bbSnapshot))
-            RenderBlackboard(bbSnapshot);
-        else
-            ShowBlackboardEmpty("No blackboard data attached to this tree.");
+        SendToGame(BTDebuggerProtocol.ActivateTree, [activeTreeId]);
+        SendToGame(BTDebuggerProtocol.SelectNode, [activeTreeId, selectedNodeId]);
     }
 
-    private void RenderNodeTree(BTTreeSnapshot snapshot)
+    #endregion
+
+    #region Messages from the game
+
+    public void RegisterTree(BTTreeInfo info)
     {
-        nodeTree.Clear();
-        var root = nodeTree.CreateItem();
-        var itemsByNodeId = new Dictionary<long, TreeItem>();
+        if (!sessionRunning)
+            sessionRunning = true;
 
-        foreach (var node in snapshot.Nodes)
+        trees[info.Id] = info;
+        UpdateVisibleContent();
+        RefreshTreeList();
+
+        if (activeTreeId == 0)
         {
-            var parentItem = node.ParentId != 0 && itemsByNodeId.TryGetValue(node.ParentId, out var p)
-                ? p
-                : root;
+            SelectTree(info.Id);
+        }
+        else if (info.Id == activeTreeId)
+        {
+            // Same tree sent again (after a reload): rebuild the graph and keep the selected node if it still exists.
+            graph.SetTree(info, keepView: true);
 
-            var item = nodeTree.CreateItem(parentItem);
-            string label = string.IsNullOrEmpty(node.TypeName) ? $"#{node.NodeId}" : node.TypeName;
-
-            item.SetText(0, label);
-
-            item.SetText(1, StatusLabel(node));
-            item.SetIcon(1, ResolveStatusIcon(node));
-            var statusColor = StatusColor(node);
-            item.SetCustomColor(1, statusColor);
-
-            var rowTint = new Color(statusColor, node.IsRunning ? 0.12f : 0.06f);
-            if (node.IsRunning)
+            int index = Array.FindIndex(info.Nodes, n => n.Id == selectedNodeId);
+            if (index >= 0)
             {
-                item.SetCustomBgColor(0, rowTint);
-                item.SetCustomBgColor(1, rowTint);
-                item.SetCustomBgColor(2, rowTint);
+                graph.SelectNode(index);
             }
             else
             {
-                item.SetCustomBgColor(1, rowTint);
+                selectedNodeId = 0;
+                ClearNodeInspector();
             }
 
-            item.SetText(2, node.TickCount.ToString());
-            item.SetTextAlignment(2, HorizontalAlignment.Right);
-            item.SetCustomColor(2, new Color(1, 1, 1, 0.5f));
-
-            itemsByNodeId[node.NodeId] = item;
+            SendState();
         }
-
-        ApplyNodeFilter(nodeFilter.Text);
     }
 
-    private void UpdateStatusBar(BTTreeSnapshot snapshot)
+    public void UnregisterTree(long treeId)
     {
-        int running = 0, success = 0, failure = 0;
-        foreach (var n in snapshot.Nodes)
+        if (!trees.Remove(treeId))
+            return;
+
+        UpdateVisibleContent();
+
+        if (treeId != activeTreeId)
         {
-            if (n.IsRunning) running++;
-            else if (n.Status == Status.Success) success++;
-            else if (n.Status == Status.Failure) failure++;
-        }
-
-        statusBar.Visible = false;
-        statusBadgesRow.Visible = true;
-
-        runningBadge.Text = $"{running} running";
-        successBadge.Text = $"{success} success";
-        failureBadge.Text = $"{failure} failure";
-    }
-
-    private void RenderBlackboard(BTBlackboardSnapshot snapshot)
-    {
-        if (snapshot.Entries.Length == 0)
-        {
-            ShowBlackboardEmpty("Blackboard is empty.");
+            RefreshTreeList();
             return;
         }
 
-        blackboardEmptyLabel.Visible = false;
-        blackboardTree.Visible = true;
+        activeTreeId = 0;
+        selectedNodeId = 0;
+        graph.ClearTree();
+        ClearInspector();
+        stateLabel.Text = string.Empty;
+
+        if (trees.Count > 0)
+            SelectTree(trees.Keys.First());
+        else
+            RefreshTreeList();
+    }
+
+    public void OnTick(long treeId, byte[] states)
+    {
+        if (paused || treeId != activeTreeId)
+            return;
+
+        graph.ApplyStates(states);
+    }
+
+    public void OnTreeActive(long treeId, bool active)
+    {
+        if (treeId == activeTreeId)
+            stateLabel.Text = active ? string.Empty : "Tree is inactive";
+    }
+
+    public void OnBlackboard(long treeId, BTBlackboardEntry[] entries)
+    {
+        if (paused || treeId != activeTreeId)
+            return;
+
+        blackboardEmpty.Visible = entries.Length == 0;
+        blackboardTree.Visible = entries.Length > 0;
+
+        var rows = entries.Select(e => (e.Key, e.Value, (string)e.IconName)).ToList();
+        FillTree(blackboardTree, rows, flashChanges: true);
+        ApplyBlackboardFilter();
+    }
+
+    public void OnNodeDetails(BTNodeDetails details)
+    {
+        if (paused || details.Id != selectedNodeId)
+            return;
+
+        var rows = new List<(string Key, string Value, string Icon)>();
+
+        foreach (var row in details.Rows)
+            rows.Add((row.Label, row.Value, null));
+
+        foreach (var property in details.Properties)
+            rows.Add((property.Label, property.Value, "MemberProperty"));
+
+        FillTree(nodeTree, rows, flashChanges: false);
+    }
+
+    #endregion
+
+    #region Selection
+
+    private void RefreshTreeList()
+    {
+        string filter = treeFilter.Text.Trim();
+        var icon = EditorIcon("Tree");
+        int selectIndex = -1;
+
+        treeList.Clear();
+
+        foreach (var info in trees.Values)
+        {
+            string label = TreeLabel(info);
+
+            bool matches = filter.Length == 0
+                || label.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                || info.Path.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+            if (!matches)
+                continue;
+
+            int index = treeList.AddItem(label, icon);
+            treeList.SetItemMetadata(index, info.Id);
+            treeList.SetItemTooltip(index, info.Path);
+
+            if (info.Id == activeTreeId)
+                selectIndex = index;
+        }
+
+        if (selectIndex >= 0)
+            treeList.Select(selectIndex);
+    }
+
+    /// <summary>"Enemy3/BehaviorTree": the last two parts of the path tell instances of the same scene apart.</summary>
+    private static string TreeLabel(BTTreeInfo info)
+    {
+        var parts = info.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 ? $"{parts[^2]}/{parts[^1]}" : info.Name;
+    }
+
+    private void OnTreeItemSelected(long index) => SelectTree(treeList.GetItemMetadata((int)index).AsInt64());
+
+    private void SelectTree(long treeId)
+    {
+        if (!trees.TryGetValue(treeId, out var info))
+            return;
+
+        activeTreeId = treeId;
+        selectedNodeId = 0;
+        stateLabel.Text = string.Empty;
+
+        graph.SetTree(info);
+        ClearInspector();
+        RefreshTreeList();
+        SendState();
+    }
+
+    private void OnGraphSelection(int index)
+    {
+        if (!trees.TryGetValue(activeTreeId, out var info))
+            return;
+
+        if (index < 0 || index >= info.Nodes.Length)
+        {
+            selectedNodeId = 0;
+            ClearNodeInspector();
+        }
+        else
+        {
+            selectedNodeId = info.Nodes[index].Id;
+            nodeTitle.Text = info.Nodes[index].Name;
+            nodeTree.Clear();
+        }
+
+        SendToGame(BTDebuggerProtocol.SelectNode, [activeTreeId, selectedNodeId]);
+    }
+
+    private void OnPauseToggled(bool pressed)
+    {
+        paused = pressed;
+        pauseButton.Icon = EditorIcon(pressed ? "Play" : "Pause");
+        pauseButton.TooltipText = pressed ? "Resume the view" : "Freeze the view (the game keeps running)";
+
+        // Ask for fresh data so the view catches up when resumed.
+        if (!pressed)
+            SendState();
+    }
+
+    #endregion
+
+    #region Inspector
+
+    private void ClearInspector()
+    {
+        ClearNodeInspector();
+
+        flashing.Clear();
         blackboardTree.Clear();
+        blackboardTree.Visible = false;
+        blackboardEmpty.Visible = true;
+    }
 
-        var root = blackboardTree.CreateItem();
+    private void ClearNodeInspector()
+    {
+        nodeTitle.Text = "Node";
+        nodeTree.Clear();
+    }
 
-        foreach (var (key, value) in snapshot.Entries)
+    /// <summary>
+    /// Shows <paramref name="rows"/> in a key/value tree. When the keys are unchanged the existing items are
+    /// updated in place, so the scroll position and selection survive.
+    /// </summary>
+    private void FillTree(Tree tree, IReadOnlyList<(string Key, string Value, string Icon)> rows, bool flashChanges)
+    {
+        var items = new List<TreeItem>();
+        var root = tree.GetRoot();
+
+        if (root is not null)
         {
-            var item = blackboardTree.CreateItem(root);
-
-            item.SetText(0, key);
-            item.SetIcon(0, ResolveValueIcon(value));
-
-            item.SetText(1, value);
-            item.SetCustomColor(1, ValueAccentColor);
+            foreach (var child in root.GetChildren())
+                items.Add(child);
         }
 
-        ApplyBlackboardFilter(blackboardFilter.Text);
-    }
+        bool sameKeys = root is not null && items.Count == rows.Count;
+        for (int i = 0; sameKeys && i < rows.Count; i++)
+            sameKeys = items[i].GetText(0) == rows[i].Key;
 
-    private void ShowBlackboardEmpty(string message)
-    {
-        blackboardEmptyLabel.Text = message;
-        blackboardEmptyLabel.Visible = true;
-        blackboardTree.Visible = false;
-    }
+        if (!sameKeys)
+        {
+            if (tree == blackboardTree)
+                flashing.Clear();
 
-    private void OnNodeFilterChanged(string newText) => ApplyNodeFilter(newText);
+            tree.Clear();
+            root = tree.CreateItem();
 
-    private void OnBlackboardFilterChanged(string newText) => ApplyBlackboardFilter(newText);
+            foreach (var (key, value, icon) in rows)
+            {
+                var item = tree.CreateItem(root);
+                item.SetText(0, key);
+                item.SetText(1, value);
+                item.SetCustomColor(1, ValueColor);
 
-    private void ApplyNodeFilter(string filter)
-    {
-        var root = nodeTree.GetRoot();
-        if (root is null)
+                if (icon is not null)
+                    item.SetIcon(0, EditorIcon(icon));
+            }
+
             return;
+        }
 
-        filter = (filter ?? string.Empty).Trim();
-        foreach (TreeItem child in root.GetChildren())
-            ApplyNodeFilterRecursive(child, filter);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (items[i].GetText(1) == rows[i].Value)
+                continue;
+
+            items[i].SetText(1, rows[i].Value);
+
+            if (flashChanges)
+                Flash(items[i]);
+        }
     }
 
-    private static bool ApplyNodeFilterRecursive(TreeItem item, string filter)
+    private void Flash(TreeItem item)
     {
-        bool selfMatch = filter.Length == 0 || item.GetText(0).Contains(filter, StringComparison.OrdinalIgnoreCase);
+        flashing.RemoveAll(f => f.Item == item);
+        flashing.Add((item, Time.GetTicksMsec() / 1000.0));
 
-        bool childMatch = false;
-        foreach (TreeItem child in item.GetChildren())
-            childMatch |= ApplyNodeFilterRecursive(child, filter);
-
-        bool visible = selfMatch || childMatch;
-        item.Visible = visible;
-        return visible;
+        item.SetCustomColor(1, ChangedColor);
+        SetProcess(true);
     }
 
-    private void ApplyBlackboardFilter(string filter)
+    public override void _Process(double delta)
+    {
+        double now = Time.GetTicksMsec() / 1000.0;
+
+        for (int i = flashing.Count - 1; i >= 0; i--)
+        {
+            var (item, since) = flashing[i];
+
+            if (!GodotObject.IsInstanceValid(item))
+            {
+                flashing.RemoveAt(i);
+                continue;
+            }
+
+            double t = (now - since) / ChangeFlashSeconds;
+
+            if (t >= 1.0)
+            {
+                item.SetCustomColor(1, ValueColor);
+                flashing.RemoveAt(i);
+            }
+            else
+            {
+                item.SetCustomColor(1, ChangedColor.Lerp(ValueColor, (float)t));
+            }
+        }
+
+        if (flashing.Count == 0)
+            SetProcess(false);
+    }
+
+    private void ApplyBlackboardFilter()
     {
         var root = blackboardTree.GetRoot();
         if (root is null)
             return;
 
-        filter = (filter ?? string.Empty).Trim();
-        foreach (TreeItem child in root.GetChildren())
-            child.Visible = filter.Length == 0 || child.GetText(0).Contains(filter, StringComparison.OrdinalIgnoreCase);
+        string filter = blackboardFilter.Text.Trim();
+
+        foreach (var item in root.GetChildren())
+            item.Visible = filter.Length == 0 || item.GetText(0).Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
-    private Label CreateStatusBadge(string iconName, Color color, out Control wrapper)
-    {
-        var stylebox = new StyleBoxFlat
-        {
-            BgColor = new Color(color, 0.2f),
-            BorderColor = new Color(color, 0.35f),
-            BorderWidthLeft = 1,
-            BorderWidthRight = 1,
-            BorderWidthTop = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 10,
-            ContentMarginRight = 10,
-            ContentMarginTop = 3,
-            ContentMarginBottom = 3,
-            CornerRadiusTopLeft = 10,
-            CornerRadiusTopRight = 10,
-            CornerRadiusBottomLeft = 10,
-            CornerRadiusBottomRight = 10
-        };
-
-        var panel = new PanelContainer();
-        panel.AddThemeStyleboxOverride("panel", stylebox);
-
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 5);
-        panel.AddChild(row);
-
-        row.AddChild(new TextureRect
-        {
-            Texture = GetIconOrFallback(iconName, "Node"),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            CustomMinimumSize = new Vector2(14, 14)
-        });
-
-        var label = new Label();
-        label.AddThemeColorOverride("font_color", color);
-        row.AddChild(label);
-
-        wrapper = panel;
-        return label;
-    }
-
-    private Texture2D ResolveStatusIcon(BTNodeSnapshot node) =>
-        node.IsRunning
-            ? GetIconOrFallback("Play", "Node")
-            : node.Status switch
-            {
-                Status.Success => GetIconOrFallback("StatusSuccess", "Node"),
-                Status.Failure => GetIconOrFallback("StatusError", "Node"),
-                _ => GetIconOrFallback("StatusWarning", "Node")
-            };
-
-    private Texture2D ResolveValueIcon(string valuePreview)
-    {
-        string iconName = valuePreview switch
-        {
-            "true" or "True" or "false" or "False" => "bool",
-            _ when double.TryParse(valuePreview, out _) => "float",
-            _ when valuePreview.StartsWith('(') && valuePreview.EndsWith(')') => "Vector2",
-            _ when valuePreview.StartsWith('[') && valuePreview.EndsWith(']') => "Array",
-            _ when valuePreview.StartsWith('{') && valuePreview.EndsWith('}') => "Dictionary",
-            _ => "MemberProperty"
-        };
-
-        return GetIconOrFallback(iconName, "MemberProperty");
-    }
-
-    private Texture2D GetIconOrFallback(string iconName, string fallbackIconName) =>
-        HasThemeIcon(iconName, "EditorIcons")
-            ? GetThemeIcon(iconName, "EditorIcons")
-            : GetThemeIcon(fallbackIconName, "EditorIcons");
-
-    private static string StatusLabel(BTNodeSnapshot node) => node.IsRunning ? "Running" : node.Status switch
-    {
-        Status.Success => "Success",
-        Status.Failure => "Failure",
-        _ => node.Status.ToString()
-    };
-
-    private static Color StatusColor(BTNodeSnapshot node) => node.IsRunning ? RunningColor : node.Status switch
-    {
-        Status.Success => SuccessColor,
-        Status.Failure => FailureColor,
-        _ => IdleColor
-    };
-
-    public void ClearSnapshots()
-    {
-        latestTreeSnapshots.Clear();
-        latestBlackboardSnapshots.Clear();
-        selectedTreeId = -1;
-
-        treeSelector.Clear();
-        nodeTree.Clear();
-
-        ShowBlackboardEmpty("No blackboard data yet.");
-
-        statusBadgesRow.Visible = false;
-        statusBar.Visible = true;
-        statusBar.Text = "Waiting for a tree to start ticking…";
-    }
+    #endregion
 }
 #endif

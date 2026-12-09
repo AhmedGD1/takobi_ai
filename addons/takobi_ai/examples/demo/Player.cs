@@ -4,8 +4,8 @@ namespace TakobiAI.Demo;
 
 public partial class Player : CharacterBody2D
 {
-    [Export] private float speed = 100;
-    [Export] private float damage = 30;
+    [Export] private float speed = 120;
+    [Export] private float damage = 25;
 
     [Export] private Enemy enemy;
 
@@ -19,9 +19,13 @@ public partial class Player : CharacterBody2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventKey { Pressed: true, Keycode: Key.Space })
-            enemy.ReceiveDamage(damage);
+        if (@event is InputEventKey { Pressed: true } inputEventKey)
+        {
+            if (inputEventKey.Keycode == Key.Space)
+                enemy.ReceiveDamage(damage);
+
+            if (inputEventKey.Keycode == Key.R)
+                GetTree().ReloadCurrentScene();
+        }
     }
-
-
 }

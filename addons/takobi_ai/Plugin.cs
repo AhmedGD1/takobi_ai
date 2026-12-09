@@ -31,8 +31,6 @@ public partial class Plugin : EditorPlugin
         AddInspectorPlugin(awaitSignalInspectorPlugin);
         AddInspectorPlugin(blackboardCompareInspectorPlugin);
         AddDebuggerPlugin(debuggerPlugin);
-
-        
     }
 
     public override void _ExitTree()
@@ -43,7 +41,6 @@ public partial class Plugin : EditorPlugin
         RemoveInspectorPlugin(awaitSignalInspectorPlugin);
         RemoveInspectorPlugin(blackboardCompareInspectorPlugin);
         RemoveDebuggerPlugin(debuggerPlugin);
-
     }
 
     public override void _EnablePlugin()
@@ -57,4 +54,3 @@ public partial class Plugin : EditorPlugin
     }
 }
 #endif
-

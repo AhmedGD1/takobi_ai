@@ -159,7 +159,15 @@ public partial class BehaviorTree : Node
             return;
 
         elapsed -= tickInterval;
+
+#if DEBUG
+        BTNode.BeginDebugTick();
+#endif
         Tick(Context);
+#if DEBUG
+        BTNode.EndDebugTick();
+        BTDebuggerCollector.OnTreeTicked(this);
+#endif
     }
 
     public Status Tick(BTContext ctx)
