@@ -75,7 +75,7 @@ public static class ArgsResolver
             int provided = providedArgs.Count;
 
             if (provided != expected)
-                return [$"Signal '{name}' expects {expected} arg(s) but {provided} provided."];
+                return [$"{header} '{name}' expects {expected} arg(s) but {provided} provided."];
 
             for (int i = 0; i < provided; i++)
             {
@@ -110,4 +110,3 @@ public static class ArgsResolver
 
     #endregion
 }
-
