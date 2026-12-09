@@ -8,6 +8,8 @@ A behavior tree library for **Godot 4 / C#**, built on native Godot editor APIs
 
 - **Live Debugger** — a dockable panel (built on Godot's `EditorDebuggerPlugin`) that visualizes tick status and node state in real time while your game runs.
 
+![Debugger Preview](debugger_preview.gif)
+
 - **Native profiling** — tree counts and per-tree tick times show up directly in Godot's built-in **Monitors** tab, alongside FPS and memory.
 
 <img width="544" height="359" alt="image" src="https://github.com/user-attachments/assets/58d11ace-3a39-4628-80bb-6400b4739290" />
