@@ -150,7 +150,7 @@ internal sealed class BTLayoutNode
 
     private static void CheckAllChildrenOnScreen(BTLayoutNode node)
     {
-        var contour = new Dictionary<int, float>();
+        Dictionary<int, float> contour = [];
         LeftContour(node, 0, contour);
 
         float shift = 0;
@@ -173,12 +173,12 @@ internal sealed class BTLayoutNode
         float shiftValue = 0;
         BTLayoutNode shiftSibling = null;
 
-        var nodeContour = new Dictionary<int, float>();
+        Dictionary<int, float> nodeContour = [];
         LeftContour(node, 0, nodeContour);
 
         for (var sibling = node.MostLeftSibling; sibling is not null && sibling != node; sibling = sibling.NextSibling)
         {
-            var siblingContour = new Dictionary<int, float>();
+            Dictionary<int, float> siblingContour = [];
             RightContour(sibling, 0, siblingContour);
 
             int firstLevel = (int)node.Y + 1;

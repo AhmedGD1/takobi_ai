@@ -168,7 +168,7 @@ public partial class MethodSelectorEditorProperty : EditorProperty
         if (!methodData.ContainsKey("args")) return methodName + "()";
 
         var args  = methodData["args"].AsGodotArray();
-        var parts = new List<string>();
+        List<string> parts = [];
 
         foreach (var arg in args)
         {

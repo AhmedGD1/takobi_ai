@@ -76,10 +76,10 @@ public partial class TakobiFSM<T> where T : Enum
     /// </summary>
     public bool Locked
     {
-        get => locked;
+        get;
         set
         {
-            locked = value;
+            field = value;
 
             if (value)
                 pendingEvents.Clear();
@@ -91,8 +91,6 @@ public partial class TakobiFSM<T> where T : Enum
     /// Events queued before the pause are kept.
     /// </summary>
     public bool Paused { get; set; }
-
-    private bool locked;
 
     private int transitionCounter;
     private int lastTransitionCount;

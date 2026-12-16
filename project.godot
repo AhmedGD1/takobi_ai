@@ -11,12 +11,12 @@ config_version=5
 [application]
 
 config/name="TakobiAI"
-config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [autoload]
 
-BTGlobalMetrics="*uid://buiw3d8sk3lrk"
+BTGlobalMetrics="*res://addons/takobi_ai/editor/BTGlobalMetrics.cs"
 
 [display]
 

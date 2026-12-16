@@ -155,7 +155,7 @@ public partial class BTDebuggerPlugin : EditorDebuggerPlugin, ISerializationList
         window.AddChild(background);
         window.CloseRequested += () => DockBack(context);
 
-        var origin = EditorInterface.Singleton.GetEditorMainScreen().GlobalPosition;
+        var origin = baseControl.GlobalPosition;
         window.Position = new Vector2I((int)origin.X, (int)origin.Y);
 
         baseControl.AddChild(window);

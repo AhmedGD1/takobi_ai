@@ -12,31 +12,44 @@ public partial class SignalEmitter : BTAction
     [Export] 
     public Node Emitter 
     { 
-        get => emitter; 
-        private set => SetEmitter(value); 
+        get;
+        private set
+        {
+            if (field == value) return;
+
+            field = value;
+            NotifyPropertyListChanged();
+            UpdateConfigurationWarnings();
+        }
     }
 
     [Export]
     public StringName Signal 
     { 
-        get => signal; 
-        private set => SetSignalName(value); 
+        get;
+        private set
+        {
+            field = value;
+            UpdateConfigurationWarnings();
+            NotifyPropertyListChanged();
+        }
     }
 
     [Export]
     public Array Args
     {
-        get => args; 
-        private set => SetArgs(value);
-    }
+        get;
+        private set
+        {
+            field = value;
+            argsCache = ArgsResolver.BuildCache(Args);
+            UpdateConfigurationWarnings();
+        }
+    } = [];
 
     #endregion
 
     #region Fields
-
-    private Node emitter;
-    private StringName signal;
-    private Array args = [];
 
     private ArgInfo[] argsCache;
     private Variant[] resolvedArgs;
@@ -54,12 +67,12 @@ public partial class SignalEmitter : BTAction
 
     protected override Status OnTick(BTContext ctx)
     {
-        if (args.Count == 0)
-            emitter.EmitSignal(Signal);
+        if (Args.Count == 0)
+            Emitter.EmitSignal(Signal);
         else
         {
             ArgsResolver.ResolveArgs(ctx, argsCache, resolvedArgs);
-            emitter.EmitSignal(Signal, resolvedArgs.AsSpan());
+            Emitter.EmitSignal(Signal, resolvedArgs.AsSpan());
         }
 
         return Status.Success;
@@ -81,33 +94,6 @@ public partial class SignalEmitter : BTAction
             return [$"'{Emitter.Name}' does not have a signal named '{Signal}'."];
 
         return ArgsResolver.GetMismatchWarning("Signal", Signal, Emitter.GetSignalList(), Args);
-    }
-
-    #endregion
-
-    #region Property Set
-
-    private void SetEmitter(Node value)
-    {
-        if (emitter == value) return;
-
-        emitter = value;
-        NotifyPropertyListChanged();
-        UpdateConfigurationWarnings();
-    }
-
-    private void SetSignalName(StringName value)
-    {
-        signal = value; 
-        UpdateConfigurationWarnings(); 
-        NotifyPropertyListChanged();
-    }
-
-    private void SetArgs(Array value)
-    {
-        args = value; 
-        argsCache = ArgsResolver.BuildCache(Args);
-        UpdateConfigurationWarnings(); 
     }
 
     #endregion

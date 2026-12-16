@@ -11,23 +11,40 @@ public partial class CallMethod : BTAction
     [Export]
     public Node Source
     {
-        get => source;
-        private set => SetSource(value);
+        get;
+        private set
+        {
+            if (field == value) return;
+
+            field = value;
+            NotifyPropertyListChanged();
+            UpdateConfigurationWarnings();
+        }
     }
     
     [Export]
     public StringName Method 
     { 
-        get => method; 
-        private set => SetMethodName(value); 
+        get;
+        private set
+        {
+            field = value;
+            UpdateConfigurationWarnings();
+            NotifyPropertyListChanged();
+        }
     }
 
     [Export]
     public Array Args
     {
-        get => args;
-        private set => SetArgs(value);
-    }
+        get;
+        private set
+        {
+            field = value;
+            argsCache = ArgsResolver.BuildCache(Args);
+            UpdateConfigurationWarnings();
+        }
+    } = [];
 
     [ExportGroup("Return Value")]
     [Export] public StringName StoreResultKey { get; set; } = string.Empty;
@@ -36,10 +53,6 @@ public partial class CallMethod : BTAction
     #endregion
 
     #region Fields
-
-    private Node source;
-    private StringName method;
-    private Array args = [];
 
     private ArgInfo[] argsCache;
     private readonly Array cachedResolvedArgs = [];
@@ -58,12 +71,12 @@ public partial class CallMethod : BTAction
     {
         Variant result;
 
-        if (args.Count == 0)
-            result = source.Call(Method);
+        if (Args.Count == 0)
+            result = Source.Call(Method);
         else
         {
             ArgsResolver.ResolveArgs(ctx, argsCache, cachedResolvedArgs);
-            result = source.Callv(Method, cachedResolvedArgs);
+            result = Source.Callv(Method, cachedResolvedArgs);
         }
 
         if (!string.IsNullOrEmpty(StoreResultKey))
@@ -97,33 +110,6 @@ public partial class CallMethod : BTAction
             return [$"'{Source.Name}' does not contain method '{Method}'."];
         
         return ArgsResolver.GetMismatchWarning("Method", Method, Source.GetMethodList(), Args);
-    }
-
-    #endregion
-
-    #region Property Set
-
-    private void SetSource(Node value)
-    {
-        if (source == value) return;
-
-        source = value;
-        NotifyPropertyListChanged();
-        UpdateConfigurationWarnings();
-    }
-
-    private void SetArgs(Array value)
-    {
-        args = value; 
-        argsCache = ArgsResolver.BuildCache(Args);
-        UpdateConfigurationWarnings(); 
-    }
-
-    private void SetMethodName(StringName value)
-    {
-        method = value; 
-        UpdateConfigurationWarnings(); 
-        NotifyPropertyListChanged();
     }
 
     #endregion

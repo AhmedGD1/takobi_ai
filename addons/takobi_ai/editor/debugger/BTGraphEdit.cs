@@ -25,13 +25,13 @@ public partial class BTGraphEdit : GraphEdit
     /// <summary>Grow the tree left to right instead of top to bottom.</summary>
     public bool HorizontalLayout
     {
-        get => horizontal;
+        get;
         set
         {
-            if (horizontal == value)
+            if (field == value)
                 return;
 
-            horizontal = value;
+            field = value;
             Rebuild(keepView: false);
         }
     }
@@ -39,7 +39,6 @@ public partial class BTGraphEdit : GraphEdit
     private readonly List<BTGraphNode> graphNodes = [];
 
     private BTTreeInfo tree;
-    private bool horizontal;
     private float flowOffset;
     private int selectedIndex = -1;
 
@@ -175,7 +174,7 @@ public partial class BTGraphEdit : GraphEdit
                 root ??= layout[i];
         }
 
-        root?.UpdatePositions(horizontal);
+        root?.UpdatePositions(HorizontalLayout);
 
         for (int i = 0; i < layout.Length; i++)
         {
@@ -300,7 +299,7 @@ public partial class BTGraphEdit : GraphEdit
     {
         Vector2 mid = ((from + to) / 2f).Round();
 
-        if (horizontal)
+        if (HorizontalLayout)
             return [from, new Vector2(mid.X, from.Y), new Vector2(mid.X, to.Y), to];
 
         return [from, new Vector2(from.X, mid.Y), new Vector2(to.X, mid.Y), to];
@@ -308,10 +307,10 @@ public partial class BTGraphEdit : GraphEdit
 
     // GraphEdit scales its children, so a node's Position is in screen space while its Size is not.
     private Vector2 InputAnchor(BTGraphNode node, float zoom) =>
-        node.Position + (horizontal ? new Vector2(0, node.Size.Y / 2f) : new Vector2(node.Size.X / 2f, 0)) * zoom;
+        node.Position + (HorizontalLayout ? new Vector2(0, node.Size.Y / 2f) : new Vector2(node.Size.X / 2f, 0)) * zoom;
 
     private Vector2 OutputAnchor(BTGraphNode node, float zoom) =>
-        node.Position + (horizontal ? new Vector2(node.Size.X, node.Size.Y / 2f) : new Vector2(node.Size.X / 2f, node.Size.Y)) * zoom;
+        node.Position + (HorizontalLayout ? new Vector2(node.Size.X, node.Size.Y / 2f) : new Vector2(node.Size.X / 2f, node.Size.Y)) * zoom;
 
     #endregion
 
@@ -319,7 +318,7 @@ public partial class BTGraphEdit : GraphEdit
 
     private static Dictionary<string, string> LoadClassIcons()
     {
-        var icons = new Dictionary<string, string>();
+        Dictionary<string, string> icons = [];
 
         foreach (var entry in ProjectSettings.GetGlobalClassList())
         {

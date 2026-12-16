@@ -11,15 +11,14 @@ public partial class IncrementValue : BTAction
     [Export] 
     public Variant Amount
     {
-        get => _amount;
+        get;
         set
         {
-            _amount = value;
+            field = value;
             resolver = BBValueResolver.From(value);
         }
-    }
+    } = 1f;
 
-    private Variant _amount = 1f;
     private BBValueResolver resolver;
 
     protected override Status OnTick(BTContext ctx)

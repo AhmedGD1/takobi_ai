@@ -132,7 +132,7 @@ public partial class SignalSelectorEditorProperty : EditorProperty
 
     private static string BuildSignature(string signalName, Array args)
     {
-        var parts = new List<string>();
+        List<string> parts = [];
         foreach (var arg in args)
         {
             var argDict = arg.AsGodotDictionary();

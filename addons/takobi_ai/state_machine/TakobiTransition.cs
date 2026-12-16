@@ -210,7 +210,7 @@ public sealed class TakobiTransition<T> where T : Enum
     /// </remarks>
     /// <param name="states">The states to exclude.</param>
     /// <returns>This transition, for chaining.</returns>
-    public TakobiTransition<T> Exclude(params T[] states)
+    public TakobiTransition<T> Exclude(params ReadOnlySpan<T> states)
     {
         if (!IsGlobal)
         {
@@ -234,7 +234,7 @@ public sealed class TakobiTransition<T> where T : Enum
     /// </remarks>
     /// <param name="states">The states this transition may fire from.</param>
     /// <returns>This transition, for chaining.</returns>
-    public TakobiTransition<T> OnlyFrom(params T[] states)
+    public TakobiTransition<T> OnlyFrom(params ReadOnlySpan<T> states)
     {
         if (!IsGlobal)
         {

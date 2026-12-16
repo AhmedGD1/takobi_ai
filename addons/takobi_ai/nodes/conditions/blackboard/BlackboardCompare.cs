@@ -16,29 +16,18 @@ public partial class BlackboardCompare : BlackboardCondition
     }
 
     [Export] 
-    public CompareMode Mode 
-    { 
-        get => _mode; 
-        set => _mode = value;
-    }
+    public CompareMode Mode { get; set; } = CompareMode.Equal;
 
     [Export] 
     public Variant Value
     {
-        get => _value;
+        get;
         set
         {
-            _value = value;
+            field = value;
             resolver = BBValueResolver.From(value);
         }
-    }
-
-    #region Backend Fields
-
-    private CompareMode _mode = CompareMode.Equal;
-    private Variant _value = 0f;
-
-    #endregion
+    } = 0f;
 
     private BBValueResolver resolver;
 

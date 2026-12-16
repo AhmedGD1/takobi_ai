@@ -9,14 +9,14 @@ public partial class SubTree : BTAction
 
     [Export] public BehaviorTree Tree
     {
-        get => tree;
+        get;
         private set
         {
-            tree?.SetSubTree(false, null);
-            tree = value;
+            field?.SetSubTree(false, null);
+            field = value;
 
             RebuildContext();
-            tree?.SetSubTree(true, childContext, this);
+            field?.SetSubTree(true, childContext, this);
 
             UpdateConfigurationWarnings();
         }
@@ -25,34 +25,32 @@ public partial class SubTree : BTAction
     [Export]
     public bool ShareBlackboard
     {
-        get => shareBlackboard;
+        get;
         set
         {
-            shareBlackboard = value;
+            field = value;
             RebuildContext();
-            tree?.SetSubTree(true, childContext, this);
+            Tree?.SetSubTree(true, childContext, this);
         }
-    }
+    } = true;
 
-    private BehaviorTree tree;
     private BTContext childContext;
-    private bool shareBlackboard = true;
 
     private void RebuildContext()
     {
-        childContext = tree is not null
-            ? new BTContext(null, ShareBlackboard ? null : tree.Blackboard)
+        childContext = Tree is not null
+            ? new BTContext(null, ShareBlackboard ? null : Tree.Blackboard)
             : null;
     }
 
     public override void _ExitTree()
     {   
-        tree?.SetSubTree(false, null);
+        Tree?.SetSubTree(false, null);
     }
 
     protected override Status OnTick(BTContext ctx)
     {
-        if (tree is null)
+        if (Tree is null)
         {
             GD.PushWarning($"[BT] {Name}: no subtree assigned.");
             return Status.Failure;
@@ -65,24 +63,24 @@ public partial class SubTree : BTAction
         }
 
         childContext.Agent = ctx.Agent;
-        childContext.Blackboard = ShareBlackboard ? ctx.Blackboard : tree.Blackboard;
+        childContext.Blackboard = ShareBlackboard ? ctx.Blackboard : Tree.Blackboard;
         childContext.SubTreeDepth = ctx.SubTreeDepth + 1;
         childContext.Rng = ctx.Rng;
 
-        return tree.Tick(childContext);
+        return Tree.Tick(childContext);
     }
 
-    protected override void OnAbort(BTContext ctx) => tree?.Abort(childContext);
+    protected override void OnAbort(BTContext ctx) => Tree?.Abort(childContext);
 
     public override string[] _GetConfigurationWarnings()
     {
-        if (tree is null)
+        if (Tree is null)
             return ["SubTree has no BehaviorTree assigned."];
 
         Node current = this;
         while (current is not null)
         {
-            if (current == tree)
+            if (current == Tree)
                 return ["Circular reference: SubTree points to an ancestor BehaviorTree."];
             current = current.GetParent();
         }

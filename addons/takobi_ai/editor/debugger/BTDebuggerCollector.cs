@@ -322,7 +322,7 @@ public static class BTDebuggerCollector
 
     private static string[] TypeChain(GodotObject obj)
     {
-        var chain = new List<string>();
+        List<string> chain = [];
 
         for (var type = obj.GetType(); type is not null && type != typeof(Node); type = type.BaseType)
             chain.Add(type.Name);

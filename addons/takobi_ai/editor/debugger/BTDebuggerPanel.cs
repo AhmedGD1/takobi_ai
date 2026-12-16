@@ -374,7 +374,7 @@ public partial class BTDebuggerPanel : PanelContainer
         if (paused || details.Id != selectedNodeId)
             return;
 
-        var rows = new List<(string Key, string Value, string Icon)>();
+        List<(string Key, string Value, string Icon)> rows = [];
 
         foreach (var row in details.Rows)
             rows.Add((row.Label, row.Value, null));
@@ -501,7 +501,7 @@ public partial class BTDebuggerPanel : PanelContainer
     /// </summary>
     private void FillTree(Tree tree, IReadOnlyList<(string Key, string Value, string Icon)> rows, bool flashChanges)
     {
-        var items = new List<TreeItem>();
+        List<TreeItem> items = [];
         var root = tree.GetRoot();
 
         if (root is not null)

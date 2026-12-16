@@ -10,15 +10,14 @@ public partial class BlackboardSet : BTAction
     [Export]
     public Variant Value
     {
-        get => _value;
+        get;
         set
         {
-            _value = value;
+            field = value;
             resolver = BBValueResolver.From(value);
         }
-    }
+    } = 0f;
 
-    private Variant _value = 0f;
     private BBValueResolver resolver;
 
     protected override Status OnTick(BTContext ctx)

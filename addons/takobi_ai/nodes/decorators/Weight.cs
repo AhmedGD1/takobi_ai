@@ -11,24 +11,22 @@ public partial class Weight : BTDecorator
     [Export] 
     public WeightSource Source
     {
-        get => _source;
+        get;
         set
         {
-            if (_source == value)
+            if (field == value)
                 return;
 
-            _source = value;
+            field = value;
             NotifyPropertyListChanged();
         }
-    }
+    } = WeightSource.Constant;
 
     [Export(PropertyHint.Range, "0,100,1,suffix:%")] 
     public float Amount { get; set; } = 50f;
 
     [Export(PropertyHint.PlaceholderText, "key name")]
     public StringName BlackboardKey { get; set; } = "";
-
-    private WeightSource _source = WeightSource.Constant;
 
     public override float GetWeight(BTContext ctx)
     {

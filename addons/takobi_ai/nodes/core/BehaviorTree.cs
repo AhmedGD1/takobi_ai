@@ -19,34 +19,34 @@ public partial class BehaviorTree : Node
     [Export] 
     public TickMode Mode
     {
-        get => mode;
+        get;
         set
         {
-            mode = value;
-            SetPhysicsProcess(mode == TickMode.Physics);
-            SetProcess(mode == TickMode.Idle);
+            field = value;
+            SetPhysicsProcess(value == TickMode.Physics);
+            SetProcess(value == TickMode.Idle);
         }
-    }
+    } = TickMode.Physics;
 
     [Export]
     public bool Active
     {
-        get => active;
+        get;
         set
         {
-            if (active == value) 
+            if (field == value) 
                 return;
 
-            active = value;
-            SetPhysicsProcess(value && mode == TickMode.Physics);
-            SetProcess(value && mode == TickMode.Idle);
+            field = value;
+            SetPhysicsProcess(value && Mode == TickMode.Physics);
+            SetProcess(value && Mode == TickMode.Idle);
 #if DEBUG
             if (!Engine.IsEditorHint() && IsNodeReady())
                 BTGlobalMetrics.Instance?.TreeActiveChanged(value);
 #endif
             EmitSignalTreeActiveChanged(value);
         }
-    }
+    } = true;
 
     [ExportGroup("Settings")]
     
@@ -63,9 +63,6 @@ public partial class BehaviorTree : Node
 
     public SubTree SubTreeOwner { get; private set; }
     public bool IsSubTree { get; private set; }
-
-    private TickMode mode = TickMode.Physics;
-    private bool active = true;
 
     private BTNode root;
 
@@ -112,8 +109,8 @@ public partial class BehaviorTree : Node
             Blackboard = new();
         }
 
-        Mode = mode;
-        Active = active;
+        SetPhysicsProcess(Active && Mode == TickMode.Physics);
+        SetProcess(Active && Mode == TickMode.Idle);
 
         root = GetChildren().OfType<BTNode>().FirstOrDefault();
         RegisterMetrics();
@@ -144,7 +141,7 @@ public partial class BehaviorTree : Node
 
     private void TryTick(double delta)
     {
-        if (Engine.IsEditorHint() || !active)
+        if (Engine.IsEditorHint() || !Active)
             return;
 
         foreach (var service in Services)
@@ -194,7 +191,7 @@ public partial class BehaviorTree : Node
     private void RegisterMetrics()
     {
 #if DEBUG
-        BTGlobalMetrics.Instance?.TreeRegistered(active);
+        BTGlobalMetrics.Instance?.TreeRegistered(Active);
 
         if (!CustomMonitor) return;
 
@@ -206,7 +203,7 @@ public partial class BehaviorTree : Node
     private void UnregisterMetrics()
     {
 #if DEBUG
-        BTGlobalMetrics.Instance?.TreeUnregistered(active);
+        BTGlobalMetrics.Instance?.TreeUnregistered(Active);
 
         if (processTimeMetricName is not null)
             Performance.RemoveCustomMonitor(processTimeMetricName);

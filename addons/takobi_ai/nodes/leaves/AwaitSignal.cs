@@ -8,12 +8,12 @@ public partial class AwaitSignal : BTAction
     [Export] 
     public Node Emitter
     {
-        get => emitter;
+        get;
         private set
         {
-            if (emitter == value) return;
+            if (field == value) return;
 
-            emitter = value;
+            field = value;
             NotifyPropertyListChanged();
             UpdateConfigurationWarnings();
         }
@@ -22,16 +22,14 @@ public partial class AwaitSignal : BTAction
     [Export] 
     public StringName Signal
     {
-        get => signal;
+        get;
         private set
         {
-            signal = value;
+            field = value;
             NotifyPropertyListChanged();
         }
-    }
+    } = "";
 
-    private Node emitter;
-    private StringName signal = "";
     private Callable onSignalCallable;
 
     private bool finished;
@@ -47,7 +45,7 @@ public partial class AwaitSignal : BTAction
     {
         finished = false;
         onSignalCallable = new Callable(this, MethodName.OnSignal);
-        emitter.Connect(signal, onSignalCallable, (uint)ConnectFlags.OneShot);
+        Emitter.Connect(Signal, onSignalCallable, (uint)ConnectFlags.OneShot);
     }
 
     protected override Status OnTick(BTContext ctx)
@@ -59,8 +57,8 @@ public partial class AwaitSignal : BTAction
 
     protected override void OnAbort(BTContext ctx)
     {
-        if (emitter.IsConnected(signal, onSignalCallable))
-            emitter.Disconnect(signal, onSignalCallable);
+        if (Emitter.IsConnected(Signal, onSignalCallable))
+            Emitter.Disconnect(Signal, onSignalCallable);
     }
 
     private void OnSignal() => finished = true;

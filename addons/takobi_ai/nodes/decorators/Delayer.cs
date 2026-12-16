@@ -11,10 +11,10 @@ public partial class Delayer : BTDecorator
     [Export] 
     public DelaySource Source
     {
-        get => _source;
+        get;
         private set
         {
-            _source = value;
+            field = value;
             NotifyPropertyListChanged();
         }
     }
@@ -32,12 +32,6 @@ public partial class Delayer : BTDecorator
     
     private double finalDuration;
     private bool hasElapsed;
-
-    #region Backend Fields
-
-    private DelaySource _source;
-
-    #endregion
 
     protected override void OnEnter(BTContext ctx)
     {

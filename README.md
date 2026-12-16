@@ -1,6 +1,6 @@
 # TakobiAI
 
-A behavior tree library for **Godot 4 / C#**, built on native Godot editor APIs
+A behavior tree library for **Godot 4.8+ / C# (.NET 10)**, built on native Godot editor APIs
 
 <img width="408" height="270" alt="image" src="https://github.com/user-attachments/assets/1346a2a2-3e93-42bd-8045-c0567aba70ea" />
 
@@ -46,6 +46,11 @@ public override void _PhysicsProcess(double delta) => fsm.Update(delta);
 ```
 
 - **Zero-allocation tick path** — argument resolution is cached ahead of time, so ticking a tree doesn't generate garbage every frame.
+
+# Requirements
+
+- Godot 4.8 or newer (.NET/mono build)
+- .NET SDK 10
 
 # Installation
 
